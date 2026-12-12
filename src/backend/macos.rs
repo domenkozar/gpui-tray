@@ -2,8 +2,9 @@ use std::cell::{Cell, RefCell};
 
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
 use objc2_app_kit::{
-    NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem, NSStatusBar,
-    NSStatusBarButton, NSStatusItem, NSVariableStatusItemLength, NSView,
+    NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEventMask,
+    NSEventModifierFlags, NSEventType, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusBarButton,
+    NSStatusItem, NSVariableStatusItemLength, NSView,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
 
@@ -16,6 +17,9 @@ use crate::{
 
 struct TargetIvars {
     events: async_channel::Sender<BackendEvent>,
+    status_item: Retained<NSStatusItem>,
+    /// The menu a secondary click opens while the primary click activates.
+    secondary_menu: RefCell<Option<Retained<NSMenu>>>,
     mappings: RefCell<Vec<(isize, u64, MenuItemId)>>,
     next_tag: Cell<isize>,
 }
@@ -33,8 +37,23 @@ define_class!(
 
     impl TrayTarget {
         #[unsafe(method(trayActivated:))]
-        fn tray_activated(&self, _sender: &NSStatusBarButton) {
-            let _ = self.ivars().events.try_send(BackendEvent::Activated { token: None });
+        fn tray_activated(&self, sender: &NSStatusBarButton) {
+            let menu = self.ivars().secondary_menu.borrow().clone();
+            if let Some(menu) = menu
+                && is_secondary_click(self.mtm())
+            {
+                // The open menu runs a nested event loop that may rebuild or
+                // close the tray, so don't use `self` after `performClick`.
+                let status_item = self.ivars().status_item.clone();
+                // Attach the menu for this click only, so AppKit positions it
+                // and highlights the button.
+                status_item.setMenu(Some(&menu));
+                // SAFETY: A status bar button accepts a nil sender.
+                unsafe { sender.performClick(None) };
+                status_item.setMenu(None);
+            } else {
+                let _ = self.ivars().events.try_send(BackendEvent::Activated { token: None });
+            }
         }
 
         #[unsafe(method(trayMenuItemInvoked:))]
@@ -60,9 +79,15 @@ define_class!(
 );
 
 impl TrayTarget {
-    fn new(mtm: MainThreadMarker, events: async_channel::Sender<BackendEvent>) -> Retained<Self> {
+    fn new(
+        mtm: MainThreadMarker,
+        events: async_channel::Sender<BackendEvent>,
+        status_item: Retained<NSStatusItem>,
+    ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TargetIvars {
             events,
+            status_item,
+            secondary_menu: RefCell::new(None),
             mappings: RefCell::new(Vec::new()),
             next_tag: Cell::new(1),
         });
@@ -83,6 +108,23 @@ impl TrayTarget {
     fn reset_mappings(&self) {
         self.ivars().mappings.borrow_mut().clear();
     }
+
+    fn set_secondary_menu(&self, menu: Option<Retained<NSMenu>>) {
+        *self.ivars().secondary_menu.borrow_mut() = menu;
+    }
+}
+
+/// Whether the click being handled is a right-click or a Control-click.
+fn is_secondary_click(mtm: MainThreadMarker) -> bool {
+    NSApplication::sharedApplication(mtm)
+        .currentEvent()
+        .is_some_and(|event| match event.r#type() {
+            NSEventType::RightMouseUp => true,
+            NSEventType::LeftMouseUp => event
+                .modifierFlags()
+                .contains(NSEventModifierFlags::Control),
+            _ => false,
+        })
 }
 
 pub(crate) struct MacTray {
@@ -103,7 +145,7 @@ impl MacTray {
         let mtm = MainThreadMarker::new().ok_or(Error::WrongThread)?;
         let status_bar = NSStatusBar::systemStatusBar();
         let status_item = status_bar.statusItemWithLength(NSVariableStatusItemLength);
-        let target = TrayTarget::new(mtm, events);
+        let target = TrayTarget::new(mtm, events, status_item.clone());
         let mut tray = Self {
             mtm,
             status_bar,
@@ -133,7 +175,7 @@ impl MacTray {
         if old.activatable != new.activatable {
             self.set_activation(new.activatable);
         }
-        if old.menu != new.menu {
+        if old.menu != new.menu || old.activatable != new.activatable {
             self.set_menu(new)?;
         }
         Ok(())
@@ -147,6 +189,7 @@ impl MacTray {
         self.set_activation(false);
         self.status_bar.removeStatusItem(&self.status_item);
         self.target.reset_mappings();
+        self.target.set_secondary_menu(None);
         self.menu = None;
         self.image = None;
         self.closed = true;
@@ -219,7 +262,22 @@ impl MacTray {
                 )
             })
             .transpose()?;
-        self.status_item.setMenu(self.menu.as_deref());
+        // An attached menu takes every click, so with an activation handler
+        // the target opens the menu on a secondary click instead.
+        let (attached, secondary) = if snapshot.activatable {
+            (None, self.menu.clone())
+        } else {
+            (self.menu.clone(), None)
+        };
+        self.status_item.setMenu(attached.as_deref());
+        if let Some(button) = self.status_item.button(self.mtm) {
+            let mut clicks = NSEventMask::LeftMouseUp;
+            if secondary.is_some() {
+                clicks |= NSEventMask::RightMouseUp;
+            }
+            button.sendActionOn(clicks);
+        }
+        self.target.set_secondary_menu(secondary);
         Ok(())
     }
 }

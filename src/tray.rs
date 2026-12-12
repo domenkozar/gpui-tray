@@ -177,8 +177,8 @@ impl TrayBuilder {
     }
 
     /// Dispatches a GPUI action when the tray icon is primarily activated.
-    /// On macOS, an attached menu takes precedence and opens on the primary
-    /// click; the activation action is used when the tray has no menu.
+    /// A tray that also has a menu then opens it on the secondary click: a
+    /// right-click, or a Control-click on macOS. Linux hosts choose the clicks.
     /// This replaces any callback configured with [`Self::on_activate_with`].
     pub fn on_activate(self, action: impl gpui::Action) -> Self {
         self.on_activate_with(move |_, cx| cx.dispatch_action(&action))
@@ -199,6 +199,9 @@ impl TrayBuilder {
     }
 
     /// Sets the GPUI-aware menu builder.
+    ///
+    /// The menu opens on either click, or on the secondary click alone when
+    /// an activation handler takes the primary click.
     pub fn menu(mut self, build: impl Fn(&mut gpui::App) -> Vec<gpui::MenuItem> + 'static) -> Self {
         self.menu_builder = Some(Box::new(build));
         self

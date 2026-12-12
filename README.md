@@ -141,8 +141,10 @@ These icon-theme methods are available only on Linux.
 
 ## Activation and lifecycle
 
-Use `.on_activate(action)` for primary tray activation. On macOS, an attached
-menu opens on the primary click; activation is dispatched when there is no menu.
+Use `.on_activate(action)` for primary tray activation. A tray that also has a
+menu then opens it on the secondary click: a right-click, or a Control-click on
+macOS. Linux hosts choose which clicks activate and which open the menu.
+Without an activation handler, the menu opens on either click.
 
 `Tray::close` removes the native item and is safe to call more than once.
 Dropping the last clone performs the same cleanup on a best-effort basis.
@@ -204,6 +206,12 @@ The example has no application window. Its menu lets you change checked and
 disabled state, increment a counter, and quit. The bitmap is generated in code.
 Test each backend separately: `--all-features` enables mutually exclusive
 GPUI dependencies and is unsupported.
+
+## Migrating from 0.3
+
+- On macOS, a tray with both an activation handler and a menu now activates on
+  the primary click and opens the menu on the secondary click, as on Windows.
+  To keep the menu on the primary click, leave out the handler on macOS.
 
 ## Migrating from 0.2
 

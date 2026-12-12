@@ -31,9 +31,11 @@ zbus = { version = "6", default-features = false, features = ["default-rt", "pro
 image = { version = "0.25.8", default-features = false, features = ["png"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSApplication",
     "NSButton",
     "NSCell",
     "NSControl",
+    "NSEvent",
     "NSFontDescriptor",
     "NSImage",
     "NSImageRep",
