@@ -16,21 +16,21 @@ GPUI actions through the application's foreground executor.
 Upstream GPUI is the default:
 
 ```toml
-gpui-tray = "0.3"
+gpui-tray = "0.4"
 ```
 
 For GPUI Kit:
 
 ```toml
 gpui-kit = "0.6"
-gpui-tray = { version = "0.3", default-features = false, features = ["gpui-kit", "menu-state"] }
+gpui-tray = { version = "0.4", default-features = false, features = ["gpui-kit", "menu-state"] }
 ```
 
 For [GPUI Community Edition](https://github.com/gpui-ce/gpui-ce):
 
 ```toml
 gpui = { package = "gpui-ce", version = "0.3", default-features = false }
-gpui-tray = { version = "0.3", default-features = false, features = ["gpui-ce", "menu-state"] }
+gpui-tray = { version = "0.4", default-features = false, features = ["gpui-ce", "menu-state"] }
 ```
 
 Select exactly one of `gpui`, `gpui-kit`, or `gpui-ce`. Your application and the
@@ -169,23 +169,13 @@ It replaces `.on_activate(...)`; the last activation handler configured wins.
 
 The opt-in `menu-state` feature forwards `MenuItem::is_checked` and
 `MenuItem::is_disabled`. Without it, entries are enabled and unchecked.
-GPUI Kit and Community Edition support it directly.
-
-Published crates use crates.io `gpui` 0.2.2 for the default backend. To enable
-`menu-state` with upstream GPUI, add the following to your application's root
-`Cargo.toml`:
+Upstream GPUI 0.3, GPUI Kit and Community Edition support it directly.
 
 ```toml
 [dependencies]
-gpui-tray = { version = "0.3", features = ["menu-state"] }
-
-[patch.crates-io]
-gpui = { git = "https://github.com/zed-industries/zed.git", rev = "8166e3d7b8b42d8aaf4d4dee7fcd25ab4ec65105" }
+gpui = "0.3"
+gpui-tray = { version = "0.4", features = ["menu-state"] }
 ```
-
-This is the same GPUI revision used in this repository. Cargo replaces Git
-dependencies with registry dependencies when packaging; the patch makes your
-application use the pinned source too.
 
 ## Run the example
 
@@ -208,6 +198,9 @@ Test each backend separately: `--all-features` enables mutually exclusive
 GPUI dependencies and is unsupported.
 
 ## Migrating from 0.3
+
+- For the default backend, use `gpui` and `gpui_platform` 0.3 from crates.io.
+  Remove the Zed Git patch previously required for checked and disabled menu items.
 
 - On macOS, a tray with both an activation handler and a menu now activates on
   the primary click and opens the menu on the secondary click, as on Windows.
